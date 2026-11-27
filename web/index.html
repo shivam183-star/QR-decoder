@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QR Code Decoder</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <main class="container">
+    <header>
+      <h1>QR Code Decoder</h1>
+      <p class="subtitle">Upload a QR image or use your camera for live scanning</p>
+    </header>
+
+    <div class="tabs" role="tablist">
+      <button id="tab-upload" class="tab active" type="button">Upload Image</button>
+      <button id="tab-scan" class="tab" type="button">Live Scanner</button>
+    </div>
+
+    <!-- Upload Mode -->
+    <section id="panel-upload" class="panel">
+      <label id="drop-zone" class="drop-zone" for="file-input">
+        <input id="file-input" type="file" accept="image/png,image/jpeg,image/bmp,image/webp" hidden />
+        <span>Drop a QR image here or <strong>click to browse</strong></span>
+      </label>
+      <div id="preview-wrap" class="preview-wrap hidden">
+        <img id="preview-img" alt="Uploaded QR preview" />
+      </div>
+    </section>
+
+    <!-- Live Scanner Mode -->
+    <section id="panel-scan" class="panel hidden">
+      <div class="scanner-controls">
+        <button id="btn-start-scan" class="btn primary" type="button">Start Camera</button>
+        <button id="btn-stop-scan" class="btn" type="button" disabled>Stop Camera</button>
+        <span id="scan-status" class="scan-status">Camera idle</span>
+      </div>
+      <div class="video-wrap">
+        <video id="video" playsinline autoplay muted></video>
+      </div>
+      <canvas id="capture-canvas" hidden></canvas>
+    </section>
+
+    <!-- Result Card -->
+    <section id="result-card" class="result-card hidden">
+      <div class="result-header">
+        <h2>Decoded Result</h2>
+        <button id="btn-copy" class="btn small" type="button">Copy</button>
+      </div>
+      <div id="result-text" class="result-text"></div>
+      <a id="result-link" class="result-link hidden" target="_blank" rel="noopener noreferrer">Open Link &rarr;</a>
+      <div id="result-meta" class="result-meta"></div>
+    </section>
+
+    <section id="error-box" class="error-box hidden"></section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
