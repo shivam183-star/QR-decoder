@@ -169,9 +169,43 @@ def find_finder_patterns(binary: np.ndarray) -> list[FinderPattern]:
     if len(candidates) < 3:
         raise ValueError(f"Expected 3 finder patterns, found {len(candidates)}")
 
-    # Keep the 3 strongest candidates by hit count
+    if len(candidates) == 3:
+        return order_finder_patterns(candidates)
+
+    # Pick the best 3-tuple among top candidates by hit count, scale consistency, and right-angle geometry
+    from itertools import combinations
+
     candidates.sort(key=lambda c: c.count, reverse=True)
-    return order_finder_patterns(candidates[:3])
+    pool = candidates[:8]
+    best_triple: list[FinderPattern] | None = None
+    best_score = -1.0
+
+    for a, b, c in combinations(pool, 3):
+        ordered = order_finder_patterns([a, b, c])
+        tl, tr, bl = ordered
+        d1 = math.hypot(tr.x - tl.x, tr.y - tl.y)
+        d2 = math.hypot(bl.x - tl.x, bl.y - tl.y)
+        if d1 < 10.0 or d2 < 10.0:
+            continue
+        # Reject collinear or wildly skewed triples
+        cos_theta = ((tr.x - tl.x) * (bl.x - tl.x) + (tr.y - tl.y) * (bl.y - tl.y)) / (d1 * d2)
+        if abs(cos_theta) > 0.55:
+            continue
+        mods = (tl.module_size, tr.module_size, bl.module_size)
+        mod_ratio = max(mods) / min(mods)
+        if mod_ratio > 1.5:
+            continue
+        leg_ratio = max(d1, d2) / min(d1, d2)
+        if leg_ratio > 1.6:
+            continue
+        score = (tl.count + tr.count + bl.count) / (mod_ratio * (1.0 + abs(cos_theta)))
+        if score > best_score:
+            best_score = score
+            best_triple = ordered
+
+    if best_triple is not None:
+        return best_triple
+    return order_finder_patterns(pool[:3])
 
 
 def order_finder_patterns(patterns: list[FinderPattern]) -> list[FinderPattern]:
@@ -231,7 +265,7 @@ def find_alignment_pattern(
     est_y = tl.y + scale * ((tr.y - tl.y) + (bl.y - tl.y))
 
     avg_mod = (tl.module_size + tr.module_size + bl.module_size) / 3.0
-    radius = int(max(10, round(6.0 * avg_mod)))
+    radius = int(max(12, round(10.0 * avg_mod)))
     h, w = binary.shape
     y0 = max(0, int(round(est_y)) - radius)
     y1 = min(h, int(round(est_y)) + radius + 1)
@@ -308,17 +342,22 @@ def compute_homography(
 
 
 def sample_grid(binary: np.ndarray, H: np.ndarray, dimension: int) -> np.ndarray:
-    """Sample an N x N binary module matrix from image using homography H (module -> pixel)."""
+    """Sample an N x N binary module matrix using 5-point sub-module majority voting."""
     h_img, w_img = binary.shape
     cols, rows = np.meshgrid(
         np.arange(dimension, dtype=np.float64) + 0.5,
         np.arange(dimension, dtype=np.float64) + 0.5,
     )
+    offsets = ((0.0, 0.0), (-0.18, 0.0), (0.18, 0.0), (0.0, -0.18), (0.0, 0.18))
+    votes = np.zeros(dimension * dimension, dtype=np.uint8)
     ones = np.ones_like(cols)
-    pts = np.stack([cols, rows, ones], axis=-1).reshape(-1, 3)  # (N*N, 3)
-    mapped = pts @ H.T
-    w = mapped[:, 2:3]
-    xy = mapped[:, :2] / w
-    xs = np.clip(np.round(xy[:, 0]).astype(int), 0, w_img - 1)
-    ys = np.clip(np.round(xy[:, 1]).astype(int), 0, h_img - 1)
-    return binary[ys, xs].reshape(dimension, dimension).astype(np.uint8)
+
+    for du, dv in offsets:
+        pts = np.stack([cols + du, rows + dv, ones], axis=-1).reshape(-1, 3)
+        mapped = pts @ H.T
+        xy = mapped[:, :2] / mapped[:, 2:3]
+        xs = np.clip(np.round(xy[:, 0]).astype(int), 0, w_img - 1)
+        ys = np.clip(np.round(xy[:, 1]).astype(int), 0, h_img - 1)
+        votes += binary[ys, xs]
+
+    return (votes >= 3).reshape(dimension, dimension).astype(np.uint8)

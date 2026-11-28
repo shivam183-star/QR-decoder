@@ -65,10 +65,13 @@ def _sample_matrix_for_version(
     return sample_grid(binary, H, n)
 
 
-def _decode_binary(binary: np.ndarray) -> QRDecodeResult:
-    """Run geometry, ECC, and bitstream decoding on a binarized 0/1 image."""
-    tl, tr, bl = find_finder_patterns(binary)
-    version = estimate_version(tl, tr, bl)
+def _decode_for_version(
+    binary: np.ndarray,
+    tl: FinderPattern,
+    tr: FinderPattern,
+    bl: FinderPattern,
+    version: int,
+) -> QRDecodeResult:
     matrix = _sample_matrix_for_version(binary, tl, tr, bl, version)
 
     if version >= 7:
@@ -91,11 +94,31 @@ def _decode_binary(binary: np.ndarray) -> QRDecodeResult:
     )
 
 
+def _decode_binary(binary: np.ndarray) -> QRDecodeResult:
+    """Run geometry, ECC, and bitstream decoding on a binarized 0/1 image."""
+    tl, tr, bl = find_finder_patterns(binary)
+    est_version = estimate_version(tl, tr, bl)
+    candidates = [est_version]
+    if est_version < 7:
+        if est_version > 1:
+            candidates.append(est_version - 1)
+        if est_version < 6:
+            candidates.append(est_version + 1)
+
+    last_err: Exception | None = None
+    for ver in candidates:
+        try:
+            return _decode_for_version(binary, tl, tr, bl, ver)
+        except Exception as exc:
+            last_err = exc
+    raise last_err  # type: ignore[misc]
+
+
 def decode_array(image: np.ndarray) -> QRDecodeResult:
     """Decode a QR code from a BGR or grayscale NumPy array."""
     gray = to_grayscale(image)
     last_error: Exception | None = None
-    for method in ("otsu", "adaptive"):
+    for method in ("otsu", "adaptive", "adaptive_fine"):
         try:
             binary = binarize(gray, method=method)
             return _decode_binary(binary)

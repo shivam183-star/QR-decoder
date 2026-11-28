@@ -59,4 +59,19 @@ def binarize(gray: np.ndarray, method: str = "adaptive") -> np.ndarray:
             5,
         )
         return binary.astype(np.uint8)
+    if method == "adaptive_fine":
+        blurred = cv2.GaussianBlur(gray_u8, (3, 3), 0)
+        min_dim = min(gray_u8.shape[:2])
+        block_size = max(15, (min_dim // 10) | 1)
+        if block_size % 2 == 0:
+            block_size += 1
+        binary = cv2.adaptiveThreshold(
+            blurred,
+            1,
+            cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+            cv2.THRESH_BINARY_INV,
+            block_size,
+            3,
+        )
+        return binary.astype(np.uint8)
     raise ValueError(f"Unknown binarization method: {method}")

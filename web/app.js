@@ -108,6 +108,10 @@ dropZone.addEventListener("drop", (e) => {
 
 // Live Scanner Mode
 async function startCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showError("Live camera requires HTTPS (or localhost). You can still use Upload Image.");
+    return;
+  }
   try {
     mediaStream = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: "environment" },

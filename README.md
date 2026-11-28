@@ -21,6 +21,23 @@ Evaluated across `100` randomly generated QR PNGs spanning Versions `1–7`, Err
 | **Partial Occlusion (Data Patch Missing)** | **16 / 16 (100.0%)** | `GF(2^8)` Reed-Solomon recovery |
 | **Perspective Warps** | **15 / 17 (88.2%)** | `100%` on V2+; 2 V1 cases lack alignment pattern |
 
+### HuggingFace BoofCV Real-World Benchmark (`devmandan/boofcv-qr-images-v2`)
+
+| Subset / Category | Decoded / Total | Accuracy / Rate |
+| :--- | :---: | :---: |
+| **`decoding` Subset (Exact Text Match)** | **26 / 26** | **100.00%** (`avg = 26.95 ms`) |
+| **Single-QR `detection` Subset (All Categories)** | **192 / 295** | **65.08%** (`avg = 352.23 ms`) |
+| — `shadows` | `10 / 10` | `100.0%` |
+| — `blurred` | `26 / 30` | `86.7%` |
+| — `nominal` | `44 / 52` | `84.6%` |
+| — `pathological` | `19 / 23` | `82.6%` |
+| — `curved` | `27 / 39` | `69.2%` |
+| — `monitor` | `11 / 17` | `64.7%` |
+| — `glare` | `28 / 47` | `59.6%` |
+| — `close` | `19 / 40` | `47.5%` |
+| — `damaged` | `8 / 31` | `25.8%` |
+| — `noncompliant` | `0 / 6` | `0.0%` |
+
 ---
 
 ## Core Architecture and Data Flow
@@ -77,14 +94,14 @@ Evaluated across `100` randomly generated QR PNGs spanning Versions `1–7`, Err
 ### Core Mathematical & Algorithmic Working
 
 1. **Image Preprocessing (`qr_decoder/preprocess.py`)**:
-   - Alpha-composites transparent PNGs onto white, converts to 8-bit grayscale, and binarizes into `0/1` modules using **Otsu's global threshold** with automatic fallback to **Gaussian adaptive thresholding** for shadowed or unevenly lit scenes.
+   - Alpha-composites transparent PNGs onto white, converts to 8-bit grayscale, and binarizes into `0/1` modules using **Otsu's global threshold** with automatic fallback to **Gaussian adaptive thresholding** (`adaptive`) and **fine-scale blurred adaptive thresholding** (`adaptive_fine`, `3×3` Gaussian blur + `min_dim // 10` window) for glare, shadows, and monitor moiré.
 2. **Finder & Alignment Detection (`qr_decoder/geometry.py`)**:
-   - Scans horizontal run-lengths (`np.flatnonzero`) for the `1:1:3:1:1` finder ratio, cross-checks vertically, and clusters hits within `1.5 × module_size`.
+   - Scans horizontal run-lengths (`np.flatnonzero`) for the `1:1:3:1:1` finder ratio, cross-checks vertically, clusters hits within `1.5 × module_size`, and scores candidate triples by hit count, scale consistency, and right-angle geometry.
    - Identifies **Top-Left (TL)** as the vertex opposite the longest triangle edge, then assigns **Top-Right (TR)** and **Bottom-Left (BL)** via the 2D cross product `(TR - TL) × (BL - TL)`.
-   - Recovers rotation-invariant module size via $m_{\text{true}} = m_{\text{axis}} \cdot \max(|\cos\theta|, |\sin\theta|)$ to prevent $\sqrt{2}$ overestimation at `45°` rotations.
-   - For $V \ge 2$, locates the bottom-right `1:1:1:1:1` alignment pattern (allowing outer dark rings to touch adjacent data modules).
-3. **8-DOF Perspective Homography (`qr_decoder/geometry.py`)**:
-   - Solves the $8 \times 8$ linear system for the $3 \times 3$ projective matrix $H$ ($h_{22} = 1$) using 4 point pairs (`TL`, `TR`, `BL`, and alignment pattern for $V \ge 2$, or affine 4th corner for $V = 1$), then samples each module center $(c + 0.5, r + 0.5)$.
+   - Recovers rotation-invariant module size via $m_{\text{true}} = m_{\text{axis}} \cdot \max(|\cos\theta|, |\sin\theta|)$ to prevent $\sqrt{2}$ overestimation at `45°` rotations, with `est_version ± 1` fallback for Versions `1–6`.
+   - For $V \ge 2$, searches a `10 × avg_mod` window around the extrapolated bottom-right `1:1:1:1:1` alignment pattern (allowing outer dark rings to touch adjacent data modules).
+3. **8-DOF Perspective Homography & 5-Point Sampling (`qr_decoder/geometry.py`)**:
+   - Solves the $8 \times 8$ linear system for the $3 \times 3$ projective matrix $H$ ($h_{22} = 1$) using 4 point pairs (`TL`, `TR`, `BL`, and alignment pattern for $V \ge 2$, or affine 4th corner for $V = 1$), then samples each module using a **5-point sub-module majority vote** (`±0.18` modules around `(c + 0.5, r + 0.5)`).
 4. **BCH Metadata Decoding (`qr_decoder/ecc.py`, `qr_decoder/matrix.py`)**:
    - Decodes both primary and backup 15-bit format strips using **BCH(15, 5)** (unmasked with `0x5412`, generator $x^{10} + x^8 + x^5 + x^4 + x^2 + x + 1$), picking the strip with the smallest Hamming distance ($\le 3$ bit errors).
    - For $V \ge 7$, decodes the 18-bit version blocks using **BCH(18, 6)** (generator $x^{12} + x^{11} + x^{10} + x^9 + x^8 + x^5 + x^2 + 1$).
@@ -135,9 +152,13 @@ QR Decoder Scratch/
 |   |-- test_geometry.py      # Homography & finder/alignment detection tests
 |   `-- test_robustness.py    # Size, 90/180/270/45 deg rotation & occlusion tests
 |-- benchmark_100.py          # 100-QR generator & accuracy/latency benchmark runner
+|-- benchmark_boofcv.py       # HuggingFace devmandan/boofcv-qr-images-v2 benchmark
 |-- cli.py                    # Terminal CLI decoder
+|-- Dockerfile                # Container image for cloud deployment
+|-- render.yaml               # Render Web Service deployment config
+|-- requirements.txt          # Production Python dependencies
+|-- requirements-dev.txt      # Dev/benchmark dependencies (includes HuggingFace datasets)
 |-- server.py                 # FastAPI web server & /api/decode endpoint
-|-- requirements.txt          # Python package dependencies
 |-- .gitignore                # Git exclusions
 `-- README.md
 ```
@@ -225,6 +246,14 @@ python benchmark_100.py
 python benchmark_100.py --regenerate
 ```
 
+### Run the HuggingFace BoofCV Benchmark (`devmandan/boofcv-qr-images-v2`)
+Evaluates exact-text accuracy on the `decoding` subset and real-world decode rate across all single-QR `detection` categories (requires `pip install -r requirements-dev.txt`):
+```bash
+python benchmark_boofcv.py
+# Or evaluate only the 'decoding' subset:
+python benchmark_boofcv.py --subset decoding
+```
+
 ---
 
 ## REST API Specification
@@ -232,6 +261,7 @@ python benchmark_100.py --regenerate
 | Endpoint | Method | Description |
 | :--- | :--- | :--- |
 | `/` | `GET` | Serves the web frontend (`web/index.html`). |
+| `/health` | `GET` | Health-check endpoint returning `{"status": "ok"}`. |
 | `/static/*` | `GET` | Serves frontend CSS and JavaScript assets. |
 | `/api/decode` | `POST` | Accepts `multipart/form-data` (`file`) and returns decoded QR text & metadata. |
 
@@ -246,6 +276,23 @@ python benchmark_100.py --regenerate
   "modes": ["BYTE"],
   "decode_ms": 7.59
 }
+```
+
+---
+
+## Cloud Deployment (Live HTTPS Link)
+
+Because the repository includes [render.yaml](render.yaml) and [Dockerfile](Dockerfile), you can deploy it directly to get a live HTTPS URL (required by browsers for live camera scanning):
+
+### Option A: Render (1-Click Blueprint / Web Service)
+1. Push this repository to GitHub.
+2. In Render, select **New + → Blueprint** (or **Web Service**) and connect the repo.
+3. Render automatically reads `render.yaml` (`pip install -r requirements.txt` and `uvicorn server:app --host 0.0.0.0 --port $PORT`).
+
+### Option B: Docker
+```bash
+docker build -t qr-decoder .
+docker run -p 8000:8000 qr-decoder
 ```
 
 ---

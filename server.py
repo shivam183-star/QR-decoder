@@ -1,9 +1,11 @@
 """FastAPI backend serving the QR decoder web UI and /api/decode endpoint."""
 
+import os
 from pathlib import Path
 import time
 import cv2
 from fastapi import FastAPI, File, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 import numpy as np
@@ -14,12 +16,23 @@ from qr_decoder import decode_array
 WEB_DIR = Path(__file__).resolve().parent / "web"
 
 app = FastAPI(title="QR Code Decoder")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
 
 
 @app.get("/")
 def index() -> FileResponse:
     return FileResponse(WEB_DIR / "index.html")
+
+
+@app.get("/health")
+def health() -> JSONResponse:
+    return JSONResponse({"status": "ok"})
 
 
 @app.post("/api/decode")
@@ -63,4 +76,5 @@ async def api_decode(file: UploadFile = File(...)) -> JSONResponse:
 
 
 if __name__ == "__main__":
-    uvicorn.run("server:app", host="127.0.0.1", port=8000, reload=False)
+    port = int(os.environ.get("PORT", "8000"))
+    uvicorn.run("server:app", host="0.0.0.0", port=port, reload=False)
