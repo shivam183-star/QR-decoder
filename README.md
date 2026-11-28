@@ -6,6 +6,13 @@ A mathematically exact **ISO/IEC 18004** QR Code decoder built from first princi
 
 ---
 
+## Live Deployment
+
+- **Live Web App (Upload & Camera Scanner)**: https://qr-decoder-7bbv.onrender.com
+- **API Documentation (Swagger UI)**: https://qr-decoder-7bbv.onrender.com/docs
+
+---
+
 ## Quantitative Performance Benchmarks
 
 Evaluated across `100` randomly generated QR PNGs spanning Versions `1–7`, Error Correction Levels `L/M/Q/H`, Masks `0–7`, and 6 payload types (URLs, Wi-Fi configs, numeric IDs, alphanumeric codes, emails, and UTF-8 JSON):
@@ -276,23 +283,6 @@ python benchmark_boofcv.py --subset decoding
   "modes": ["BYTE"],
   "decode_ms": 7.59
 }
-```
-
----
-
-## Cloud Deployment (Live HTTPS Link)
-
-Because the repository includes [render.yaml](render.yaml) and [Dockerfile](Dockerfile), you can deploy it directly to get a live HTTPS URL (required by browsers for live camera scanning):
-
-### Option A: Render (1-Click Blueprint / Web Service)
-1. Push this repository to GitHub.
-2. In Render, select **New + → Blueprint** (or **Web Service**) and connect the repo.
-3. Render automatically reads `render.yaml` (`pip install -r requirements.txt` and `uvicorn server:app --host 0.0.0.0 --port $PORT`).
-
-### Option B: Docker
-```bash
-docker build -t qr-decoder .
-docker run -p 8000:8000 qr-decoder
 ```
 
 ---
